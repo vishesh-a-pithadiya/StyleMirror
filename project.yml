@@ -1,0 +1,30 @@
+name: StyleMirror
+options:
+  bundleIdPrefix: com.stylemirror
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  StyleMirror:
+    type: application
+    platform: iOS
+    sources:
+      - StyleMirror
+    settings:
+      base:
+        INFOPLIST_FILE: StyleMirror/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.stylemirror.app
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_IDENTITY: "Apple Development"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_XR_DESIGNED_FOR: false
