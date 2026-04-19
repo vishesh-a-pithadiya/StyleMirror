@@ -40,6 +40,62 @@ struct FacialTraits: Codable {
     let hairlineShape: String
     /// Any notable growth pattern: e.g. "strong crown cowlick", "grows forward at nape", "none observed"
     let growthPattern: String
+
+    // ── Lenient decoder: missing fields fall back to "" ─────────
+    private enum CodingKeys: String, CodingKey {
+        case faceShape, faceShapeDetail, facialThirds, dominantFeature
+        case skinTone, skinUndertone
+        case eyeShape, eyeColor, noseShape, lipShape, jawline, cheekbones, foreheadSize
+        case hairColor, hairCurlPattern, hairTexture, hairDensity, hairVolume
+        case hairlineShape, growthPattern
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func str(_ key: CodingKeys) -> String {
+            (try? c.decodeIfPresent(String.self, forKey: key)) ?? ""
+        }
+        faceShape        = str(.faceShape)
+        faceShapeDetail  = str(.faceShapeDetail)
+        facialThirds     = str(.facialThirds)
+        dominantFeature  = str(.dominantFeature)
+        skinTone         = str(.skinTone)
+        skinUndertone    = str(.skinUndertone)
+        eyeShape         = str(.eyeShape)
+        eyeColor         = str(.eyeColor)
+        noseShape        = str(.noseShape)
+        lipShape         = str(.lipShape)
+        jawline          = str(.jawline)
+        cheekbones       = str(.cheekbones)
+        foreheadSize     = str(.foreheadSize)
+        hairColor        = str(.hairColor)
+        hairCurlPattern  = str(.hairCurlPattern)
+        hairTexture      = str(.hairTexture)
+        hairDensity      = str(.hairDensity)
+        hairVolume       = str(.hairVolume)
+        hairlineShape    = str(.hairlineShape)
+        growthPattern    = str(.growthPattern)
+    }
+
+    // Default memberwise init (used when constructing manually in tests / previews)
+    init(faceShape: String = "", faceShapeDetail: String = "", facialThirds: String = "",
+         dominantFeature: String = "", skinTone: String = "", skinUndertone: String = "",
+         eyeShape: String = "", eyeColor: String = "", noseShape: String = "",
+         lipShape: String = "", jawline: String = "", cheekbones: String = "",
+         foreheadSize: String = "", hairColor: String = "", hairCurlPattern: String = "",
+         hairTexture: String = "", hairDensity: String = "", hairVolume: String = "",
+         hairlineShape: String = "", growthPattern: String = "") {
+        self.faceShape = faceShape; self.faceShapeDetail = faceShapeDetail
+        self.facialThirds = facialThirds; self.dominantFeature = dominantFeature
+        self.skinTone = skinTone; self.skinUndertone = skinUndertone
+        self.eyeShape = eyeShape; self.eyeColor = eyeColor
+        self.noseShape = noseShape; self.lipShape = lipShape
+        self.jawline = jawline; self.cheekbones = cheekbones
+        self.foreheadSize = foreheadSize; self.hairColor = hairColor
+        self.hairCurlPattern = hairCurlPattern; self.hairTexture = hairTexture
+        self.hairDensity = hairDensity; self.hairVolume = hairVolume
+        self.hairlineShape = hairlineShape; self.growthPattern = growthPattern
+    }
 }
 
 struct BodyTraits: Codable {

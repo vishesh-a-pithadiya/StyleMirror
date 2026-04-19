@@ -93,6 +93,10 @@ class AIService {
                     print("⚠️ [AIService] Model \(model) rate-limited upstream, trying next model")
                     exhaustedModels.insert(model)
                     continue
+                } catch AIError.parseError {
+                    // Bad/incomplete JSON from this model — try the next one instead of failing
+                    print("⚠️ [AIService] Model \(model) returned unparseable JSON, trying next model")
+                    continue
                 } catch {
                     throw error
                 }
@@ -194,20 +198,22 @@ class AIService {
             throw AIError.noResponse
         }
 
-        print("✅ [AIService] Got response, parsing JSON")
+        print("✅ [AIService] Got response (\(text.count) chars), extracting JSON")
 
-        let cleaned = text
-            .replacingOccurrences(of: "```json\n", with: "")
-            .replacingOccurrences(of: "```json", with: "")
-            .replacingOccurrences(of: "```\n", with: "")
-            .replacingOccurrences(of: "```", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let jsonData = extractJSON(from: text) else {
+            print("❌ [AIService] Could not locate JSON object in response:\n\(text.prefix(400))")
+            throw AIError.parseError
+        }
 
-        guard let jsonData = cleaned.data(using: .utf8) else { throw AIError.parseError }
-
-        var parsed = try JSONDecoder().decode(GeminiRawResponse.self, from: jsonData)
-        parsed = addProductLinks(to: parsed)
-        return parsed
+        do {
+            var parsed = try JSONDecoder().decode(GeminiRawResponse.self, from: jsonData)
+            parsed = addProductLinks(to: parsed)
+            return parsed
+        } catch {
+            let preview = String(data: jsonData, encoding: .utf8)?.prefix(400) ?? "<binary>"
+            print("❌ [AIService] Decode failed — \(error)\nJSON preview: \(preview)")
+            throw AIError.parseError
+        }
     }
 
     // MARK: - Prompt
@@ -236,6 +242,43 @@ class AIService {
         JSON schema (fill every field):
         {"facialTraits":{"faceShape":"","faceShapeDetail":"","facialThirds":"","dominantFeature":"","skinTone":"","skinUndertone":"","eyeShape":"","eyeColor":"","noseShape":"","lipShape":"","jawline":"","cheekbones":"","foreheadSize":"","hairColor":"","hairCurlPattern":"","hairTexture":"","hairDensity":"","hairVolume":"","hairlineShape":"","growthPattern":""},"bodyTraits":\(bodyTemplate),"colorPalette":{"season":"","bestColors":["","","","",""],"avoidColors":["","",""],"patternSuggestions":["",""]},"haircuts":[{"name":"","description":"","whyItWorks":""},{"name":"","description":"","whyItWorks":""},{"name":"","description":"","whyItWorks":""}],"clothing":[{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]}],"accessories":[{"item":"","description":"","whyItWorks":""},{"item":"","description":"","whyItWorks":""},{"item":"","description":"","whyItWorks":""}]}
         """
+    }
+
+    // MARK: - JSON extraction
+
+    /// Finds the outermost {...} object in the model's response, regardless of
+    /// surrounding prose, markdown fences, or leading/trailing whitespace.
+    private func extractJSON(from text: String) -> Data? {
+        // 1. Strip common markdown fences first
+        var s = text
+        for fence in ["```json\n", "```json", "```\n", "```"] {
+            s = s.replacingOccurrences(of: fence, with: "")
+        }
+        s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 2. Walk the string to find the first '{' and its matching '}'
+        guard let startIdx = s.firstIndex(of: "{") else { return nil }
+        var depth = 0
+        var endIdx: String.Index? = nil
+        var inString = false
+        var prev: Character = " "
+
+        for i in s[startIdx...].indices {
+            let ch = s[i]
+            if ch == "\"" && prev != "\\" { inString.toggle() }
+            if !inString {
+                if ch == "{" { depth += 1 }
+                else if ch == "}" {
+                    depth -= 1
+                    if depth == 0 { endIdx = i; break }
+                }
+            }
+            prev = ch
+        }
+
+        guard let end = endIdx else { return nil }
+        let jsonString = String(s[startIdx...end])
+        return jsonString.data(using: .utf8)
     }
 
     // MARK: - Product links
@@ -309,7 +352,7 @@ enum AIError: LocalizedError {
         case .invalidApiKey: return "Invalid API key. Check your OpenRouter key in Settings."
         case .modelNotFound: return "AI model unavailable."
         case .rateLimitedWithDelay(let s): return "Rate limit hit — auto-retrying in \(s)s."
-        case .allKeysExhausted: return "No available AI models found. Please try again later."
+        case .allKeysExhausted: return "All available models failed. Please try again — a different model will be used."
         case .apiError(let code, _): return "API error (\(code)). Please try again."
         case .noResponse: return "No response from AI. Please try again."
         case .parseError: return "Failed to parse AI response. Please try again."
