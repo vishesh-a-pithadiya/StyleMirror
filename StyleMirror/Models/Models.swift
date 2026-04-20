@@ -157,6 +157,7 @@ struct ProductLink: Codable, Identifiable {
 struct AnalysisResult: Codable, Identifiable {
     let id: String
     let createdAt: Date
+    let gender: Gender
     let facialTraits: FacialTraits
     let bodyTraits: BodyTraits?
     let colorPalette: ColorPalette?
@@ -178,6 +179,29 @@ struct GeminiRawResponse: Codable {
 
 enum ScanMode {
     case face, body
+}
+
+enum Gender: String, CaseIterable, Codable {
+    case male        = "Male"
+    case female      = "Female"
+    case nonBinary   = "Non-binary"
+
+    var icon: String {
+        switch self {
+        case .male:      return "person.crop.square"
+        case .female:    return "person.crop.square.fill"
+        case .nonBinary: return "person.crop.square.badge.plus"
+        }
+    }
+
+    /// Term used in prompt context
+    var promptLabel: String {
+        switch self {
+        case .male:      return "male"
+        case .female:    return "female"
+        case .nonBinary: return "non-binary"
+        }
+    }
 }
 
 enum AppTab {

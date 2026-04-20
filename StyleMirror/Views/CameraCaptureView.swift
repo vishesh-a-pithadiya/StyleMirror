@@ -5,6 +5,7 @@ import Photos
 struct CameraCaptureView: View {
     @EnvironmentObject var storage: StorageService
     @Environment(\.dismiss) private var dismiss
+    @State private var gender: Gender? = nil          // nil = not yet chosen
     @State private var faceImage: UIImage?
     @State private var bodyImage: UIImage?
     @State private var scanMode: ScanMode = .face
@@ -25,7 +26,9 @@ struct CameraCaptureView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if isAnalyzing {
+                if gender == nil {
+                    genderSelectView
+                } else if isAnalyzing {
                     analyzingView
                 } else if let result = completedResult, showResults {
                     ResultsView(result: result, onDone: { dismiss() })
@@ -62,14 +65,87 @@ struct CameraCaptureView: View {
         }
     }
 
+    // MARK: - Gender Select View
+
+    private var genderSelectView: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.title2)
+                        .foregroundStyle(SM.Colors.text)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, SM.Spacing.lg)
+            .padding(.vertical, SM.Spacing.md)
+
+            Spacer()
+
+            VStack(spacing: SM.Spacing.lg) {
+                Text("Who are we styling?")
+                    .font(.system(size: 26, weight: .bold))
+                    .multilineTextAlignment(.center)
+
+                Text("This helps us recommend the right haircuts and wardrobe for you.")
+                    .font(.subheadline)
+                    .foregroundStyle(SM.Colors.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, SM.Spacing.lg)
+
+                VStack(spacing: SM.Spacing.md) {
+                    ForEach(Gender.allCases, id: \.self) { option in
+                        Button {
+                            gender = option
+                        } label: {
+                            HStack(spacing: SM.Spacing.md) {
+                                Image(systemName: option.icon)
+                                    .font(.system(size: 20))
+                                    .frame(width: 28)
+                                Text(option.rawValue)
+                                    .font(.system(size: 17, weight: .semibold))
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(SM.Colors.textTertiary)
+                            }
+                            .foregroundStyle(SM.Colors.text)
+                            .padding(SM.Spacing.lg)
+                            .background(SM.Colors.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: SM.Radius.lg))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: SM.Radius.lg)
+                                    .stroke(SM.Colors.border, lineWidth: 1)
+                            )
+                        }
+                    }
+                }
+                .padding(.horizontal, SM.Spacing.lg)
+            }
+
+            Spacer()
+            Spacer()
+        }
+    }
+
     // MARK: - Capture View
 
     private var captureView: some View {
         VStack(spacing: 0) {
             // Header
             HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
+                Button {
+                    if scanMode == .body {
+                        // Go back to face review
+                        scanMode = .face
+                        step = .review
+                    } else {
+                        // Go back to gender selection
+                        gender = nil
+                    }
+                } label: {
+                    Image(systemName: "chevron.left")
                         .font(.title2)
                         .foregroundStyle(SM.Colors.text)
                 }
@@ -219,7 +295,6 @@ struct CameraCaptureView: View {
     private var analyzingView: some View {
         VStack(spacing: SM.Spacing.md) {
             if let seconds = retryCountdown {
-                // Countdown state
                 ZStack {
                     Circle()
                         .stroke(SM.Colors.border, lineWidth: 4)
@@ -241,7 +316,7 @@ struct CameraCaptureView: View {
                 Text("Analyzing your features...")
                     .font(.system(size: 24, weight: .semibold))
                     .padding(.top, SM.Spacing.md)
-                Text("Finding celebrity matches and style recommendations")
+                Text("Generating personalised style recommendations")
                     .font(.subheadline)
                     .foregroundStyle(SM.Colors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -254,7 +329,7 @@ struct CameraCaptureView: View {
     // MARK: - Analysis
 
     private func startAnalysis() {
-        guard let faceImage, !isAnalyzing else { return }
+        guard let faceImage, let selectedGender = gender, !isAnalyzing else { return }
         isAnalyzing = true
         retryCountdown = nil
 
@@ -266,6 +341,7 @@ struct CameraCaptureView: View {
             do {
                 let response = try await GeminiService.shared.analyze(
                     apiKeys: storage.apiKeys,
+                    gender: selectedGender,
                     faceImage: faceImage,
                     bodyImage: bodyImage
                 )
@@ -273,6 +349,7 @@ struct CameraCaptureView: View {
                 let result = AnalysisResult(
                     id: UUID().uuidString,
                     createdAt: Date(),
+                    gender: selectedGender,
                     facialTraits: response.facialTraits,
                     bodyTraits: response.bodyTraits,
                     colorPalette: response.colorPalette,
@@ -359,12 +436,18 @@ struct PhotoLibraryPickerRepresentable: UIViewControllerRepresentable {
         init(_ parent: PhotoLibraryPickerRepresentable) { self.parent = parent }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            parent.dismiss()
+            // If cancelled or nothing selected — dismiss immediately
             guard let provider = results.first?.itemProvider,
-                  provider.canLoadObject(ofClass: UIImage.self) else { return }
-            provider.loadObject(ofClass: UIImage.self) { image, _ in
+                  provider.canLoadObject(ofClass: UIImage.self) else {
+                parent.dismiss()
+                return
+            }
+            // Load the image FIRST, then dismiss so that selectedImage is set
+            // before the .onDisappear check in CameraCaptureView fires
+            provider.loadObject(ofClass: UIImage.self) { [weak self] image, _ in
                 DispatchQueue.main.async {
-                    self.parent.selectedImage = image as? UIImage
+                    self?.parent.selectedImage = image as? UIImage
+                    self?.parent.dismiss()
                 }
             }
         }

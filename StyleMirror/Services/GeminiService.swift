@@ -66,7 +66,7 @@ class AIService {
         return freeVisionModels.isEmpty ? hardcodedFallbacks : freeVisionModels
     }
 
-    func analyze(apiKeys: [String], faceImage: UIImage, bodyImage: UIImage?) async throws -> GeminiRawResponse {
+    func analyze(apiKeys: [String], gender: Gender, faceImage: UIImage, bodyImage: UIImage?) async throws -> GeminiRawResponse {
         guard !apiKeys.isEmpty else { throw AIError.invalidApiKey }
 
         // Fetch available models once using the first key
@@ -84,7 +84,7 @@ class AIService {
                 }
                 print("🤖 [AIService] Using model: \(model)")
                 do {
-                    return try await analyzeWithKey(apiKey: key, model: model, faceImage: faceImage, bodyImage: bodyImage)
+                    return try await analyzeWithKey(apiKey: key, model: model, gender: gender, faceImage: faceImage, bodyImage: bodyImage)
                 } catch AIError.modelNotFound {
                     print("⚠️ [AIService] Model \(model) not available, trying next model")
                     exhaustedModels.insert(model)
@@ -107,7 +107,7 @@ class AIService {
 
     // MARK: - Core request
 
-    private func analyzeWithKey(apiKey: String, model: String, faceImage: UIImage, bodyImage: UIImage?) async throws -> GeminiRawResponse {
+    private func analyzeWithKey(apiKey: String, model: String, gender: Gender, faceImage: UIImage, bodyImage: UIImage?) async throws -> GeminiRawResponse {
         let resizedFace = resizeImage(faceImage)
         guard let faceData = resizedFace.jpegData(compressionQuality: 0.4) else {
             throw AIError.imageConversionFailed
@@ -128,7 +128,7 @@ class AIService {
             }
         }
 
-        let userContent: [[String: Any]] = [["type": "text", "text": buildPrompt(includeBody: includeBody)]] + imageContents
+        let userContent: [[String: Any]] = [["type": "text", "text": buildPrompt(gender: gender, includeBody: includeBody)]] + imageContents
 
         let body: [String: Any] = [
             "model": model,
@@ -218,7 +218,7 @@ class AIService {
 
     // MARK: - Prompt
 
-    private func buildPrompt(includeBody: Bool) -> String {
+    private func buildPrompt(gender: Gender, includeBody: Bool) -> String {
         let bodyNote = includeBody
             ? "Photo 1: face/head. Photo 2: full body."
             : "Photo: face only. Set bodyTraits to null."
@@ -227,17 +227,51 @@ class AIService {
             ? "{\"bodyType\":\"\",\"shoulderWidth\":\"\",\"proportions\":\"\"}"
             : "null"
 
+        // Gender-specific guidance injected into the prompt
+        let genderContext: String
+        switch gender {
+        case .male:
+            genderContext = """
+            GENDER CONTEXT — this person identifies as MALE. Apply these rules:
+            - Face shape: describe in masculine terms (e.g. strong jaw, angular features, brow ridge prominence).
+            - Body types to use: athletic/inverted-triangle, rectangle/straight, oval/round, triangle/pear, trapezoid.
+            - Haircuts: men's cuts ONLY — e.g. tapered fade, undercut, quiff, pompadour, crew cut, buzz cut, textured crop, side-part, slick-back, bro flow, French crop, Caesar cut. Never suggest women's cuts.
+            - Clothing: menswear — suits, chinos, Oxford shirts, polos, denim jackets, bombers, selvedge jeans, loafers, Chelsea boots, etc.
+            - Accessories: watches, leather belts, tie bars, bracelets, signet rings, caps, sunglasses suited to men.
+            """
+        case .female:
+            genderContext = """
+            GENDER CONTEXT — this person identifies as FEMALE. Apply these rules:
+            - Face shape: describe in feminine terms (e.g. delicate jawline, soft cheekbones, brow arch).
+            - Body types to use: hourglass, pear/triangle, apple/oval, rectangle/straight, inverted-triangle.
+            - Haircuts: women's cuts ONLY — e.g. lob, bob, pixie, shag, curtain bangs, face-framing layers, beachy waves, blunt cut, wolf cut, bixie, french girl layers. Never suggest men's cuts.
+            - Clothing: womenswear — wrap dresses, midi skirts, blazers, wide-leg trousers, blouses, slip dresses, co-ords, feminine knitwear, etc.
+            - Accessories: necklaces, earrings, headbands, silk scarves, structured handbags, delicate rings, etc.
+            """
+        case .nonBinary:
+            genderContext = """
+            GENDER CONTEXT — this person identifies as NON-BINARY. Apply these rules:
+            - Body types: use neutral terms — lean/ectomorph, athletic/mesomorph, fuller/endomorph.
+            - Haircuts: gender-neutral cuts — e.g. textured crop, curtain bangs, shaggy lob, disconnected undercut, bixie, buzz with grown-out top, soft layers.
+            - Clothing: gender-neutral pieces — oversized blazers, wide-leg trousers, longline shirts, unisex knitwear, straight-leg jeans, gender-fluid suiting, relaxed denim.
+            - Accessories: chunky rings, layered necklaces, bucket hats, neutral-strap bags, bold sunglasses.
+            """
+        }
+
         return """
-        You are an expert personal stylist, face-shape analyst, and trichologist. Analyze the person's physical features carefully. Return ONLY raw JSON — no markdown fences, no explanation. \(bodyNote)
+        You are an expert personal stylist, face-shape analyst, and trichologist. \(bodyNote)
+        Return ONLY raw JSON — no markdown fences, no explanation, no preamble.
+
+        \(genderContext)
 
         ANALYSIS RULES:
-        1. FACE SHAPE — use the facial-thirds method and width-to-length ratio. Identify one of: oval, round, square, heart, diamond, oblong, triangle. Write a 2-sentence faceShapeDetail explaining what you measured/observed and what it means for hairstyle and frame choices.
-        2. HAIR TYPING — use the André Walker system: 1a/1b/1c (straight), 2a/2b/2c (wavy), 3a/3b/3c (curly), 4a/4b/4c (coily). State the type code and a short label, e.g. "2b – medium waves with defined S-bends". Also assess density (sparse/medium/dense), texture (fine/medium/coarse), volume (low/medium/high), hairline shape, and any notable growth patterns.
-        3. SKIN — identify tone and undertone (warm/cool/neutral/olive) and eye colour, as these drive the colour season.
-        4. HAIRCUT RECOMMENDATIONS — tailor every haircut to the face shape AND hair type. Explain both in whyItWorks.
-        5. COLOUR SEASON — derive the personal colour season (e.g. "Warm Autumn", "Cool Summer") from undertone + eye + hair colour.
-        6. CLOTHING — recommend items the person is NOT currently wearing, based on their physical traits. Include 3 flattering colours and 2 fabric textures per item.
-        7. Be specific, positive, and actionable throughout.
+        1. FACE SHAPE — use the facial-thirds method and width-to-length ratio. Identify one of: oval, round, square, heart, diamond, oblong, triangle. Write a 2-sentence faceShapeDetail tailored to the gender context above.
+        2. HAIR TYPING — André Walker system: 1a/1b/1c (straight), 2a/2b/2c (wavy), 3a/3b/3c (curly), 4a/4b/4c (coily). State code + label, e.g. "2b – medium waves with defined S-bends". Also assess density (sparse/medium/dense), texture (fine/medium/coarse), volume (low/medium/high), hairline shape, growth patterns.
+        3. SKIN — tone, undertone (warm/cool/neutral/olive), eye colour.
+        4. HAIRCUT RECOMMENDATIONS — use ONLY the cut styles listed in the gender context. Explain how each cut works with the face shape AND hair type.
+        5. COLOUR SEASON — derive from undertone + eye + hair colour (e.g. "Warm Autumn", "Cool Summer").
+        6. CLOTHING — recommend items not currently visible, from the gender-appropriate wardrobe described above. Include 3 flattering colours and 2 fabric textures per item.
+        7. Be specific, positive, and actionable.
 
         JSON schema (fill every field):
         {"facialTraits":{"faceShape":"","faceShapeDetail":"","facialThirds":"","dominantFeature":"","skinTone":"","skinUndertone":"","eyeShape":"","eyeColor":"","noseShape":"","lipShape":"","jawline":"","cheekbones":"","foreheadSize":"","hairColor":"","hairCurlPattern":"","hairTexture":"","hairDensity":"","hairVolume":"","hairlineShape":"","growthPattern":""},"bodyTraits":\(bodyTemplate),"colorPalette":{"season":"","bestColors":["","","","",""],"avoidColors":["","",""],"patternSuggestions":["",""]},"haircuts":[{"name":"","description":"","whyItWorks":""},{"name":"","description":"","whyItWorks":""},{"name":"","description":"","whyItWorks":""}],"clothing":[{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]},{"category":"","item":"","description":"","whyItWorks":"","colors":["","",""],"textures":["",""]}],"accessories":[{"item":"","description":"","whyItWorks":""},{"item":"","description":"","whyItWorks":""},{"item":"","description":"","whyItWorks":""}]}
